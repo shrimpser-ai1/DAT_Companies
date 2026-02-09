@@ -1,0 +1,73 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8010:8000"
+    environment:
+      - DATABASE_URL=postgresql://dat:dat@db:5432/dat_companies
+      - REDIS_URL=redis://redis:6379/0
+      - SEC_USER_AGENT=${SEC_USER_AGENT:-DAT contact@example.com}
+      - COINGECKO_API_KEY=${COINGECKO_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: celery -A dat_companies.etl.celery_app worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://dat:dat@db:5432/dat_companies
+      - REDIS_URL=redis://redis:6379/0
+      - SEC_USER_AGENT=${SEC_USER_AGENT:-DAT contact@example.com}
+      - COINGECKO_API_KEY=${COINGECKO_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: celery -A dat_companies.etl.celery_app beat --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://dat:dat@db:5432/dat_companies
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+  db:
+    image: timescale/timescaledb:latest-pg15
+    environment:
+      - POSTGRES_USER=dat
+      - POSTGRES_PASSWORD=dat
+      - POSTGRES_DB=dat_companies
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dat -d dat_companies"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
