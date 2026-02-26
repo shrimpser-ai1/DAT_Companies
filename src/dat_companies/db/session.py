@@ -1,6 +1,7 @@
 """Database session management."""
 from collections.abc import AsyncGenerator
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from dat_companies.config import get_settings
@@ -18,6 +19,12 @@ async_session_maker = async_sessionmaker(
     class_=AsyncSession,
     expire_on_commit=False,
 )
+
+
+async def create_schema() -> None:
+    """Create the dat schema if it doesn't exist."""
+    async with engine.begin() as conn:
+        await conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {settings.db_schema}"))
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

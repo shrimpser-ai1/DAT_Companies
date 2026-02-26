@@ -16,8 +16,13 @@ down_revision: Union[str, None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
+SCHEMA = "dat"
+
 
 def upgrade() -> None:
+    # Create schema
+    op.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
+
     # Enable TimescaleDB extension
     op.execute("CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE")
     
@@ -36,9 +41,10 @@ def upgrade() -> None:
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('NOW()'), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('NOW()'), nullable=True),
         sa.PrimaryKeyConstraint('id'),
-        sa.CheckConstraint("entity_type IN ('public_company', 'private_company', 'government', 'etf', 'other')")
+        sa.CheckConstraint("entity_type IN ('public_company', 'private_company', 'government', 'etf', 'other')"),
+        schema=SCHEMA,
     )
-    op.create_index('idx_companies_ticker', 'companies', ['ticker'])
+    op.create_index('idx_companies_ticker', 'companies', ['ticker'], schema=SCHEMA)
     
     # Holdings table
     op.create_table(
@@ -52,10 +58,11 @@ def upgrade() -> None:
         sa.Column('verified', sa.Boolean(), server_default='false', nullable=True),
         sa.Column('notes', sa.Text(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('NOW()'), nullable=True),
-        sa.ForeignKeyConstraint(['company_id'], ['companies.id']),
-        sa.PrimaryKeyConstraint('id')
+        sa.ForeignKeyConstraint(['company_id'], [f'{SCHEMA}.companies.id']),
+        sa.PrimaryKeyConstraint('id'),
+        schema=SCHEMA,
     )
-    op.create_index('idx_holdings_company_time', 'holdings', ['company_id', sa.text('timestamp DESC')])
+    op.create_index('idx_holdings_company_time', 'holdings', ['company_id', sa.text('timestamp DESC')], schema=SCHEMA)
     
     # Filings table
     op.create_table(
@@ -71,11 +78,12 @@ def upgrade() -> None:
         sa.Column('btc_mentioned', sa.Boolean(), server_default='false', nullable=True),
         sa.Column('processing_status', sa.String(20), server_default='pending', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('NOW()'), nullable=True),
-        sa.ForeignKeyConstraint(['company_id'], ['companies.id']),
+        sa.ForeignKeyConstraint(['company_id'], [f'{SCHEMA}.companies.id']),
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('accession_number')
+        sa.UniqueConstraint('accession_number'),
+        schema=SCHEMA,
     )
-    op.create_index('idx_filings_company_date', 'filings', ['company_id', sa.text('filing_date DESC')])
+    op.create_index('idx_filings_company_date', 'filings', ['company_id', sa.text('filing_date DESC')], schema=SCHEMA)
     
     # Transactions table
     op.create_table(
@@ -92,12 +100,13 @@ def upgrade() -> None:
         sa.Column('verified', sa.Boolean(), server_default='false', nullable=True),
         sa.Column('notes', sa.Text(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('NOW()'), nullable=True),
-        sa.ForeignKeyConstraint(['company_id'], ['companies.id']),
-        sa.ForeignKeyConstraint(['filing_id'], ['filings.id']),
+        sa.ForeignKeyConstraint(['company_id'], [f'{SCHEMA}.companies.id']),
+        sa.ForeignKeyConstraint(['filing_id'], [f'{SCHEMA}.filings.id']),
         sa.PrimaryKeyConstraint('id'),
-        sa.CheckConstraint("tx_type IN ('buy', 'sell', 'transfer_in', 'transfer_out', 'mining')")
+        sa.CheckConstraint("tx_type IN ('buy', 'sell', 'transfer_in', 'transfer_out', 'mining')"),
+        schema=SCHEMA,
     )
-    op.create_index('idx_transactions_company_date', 'transactions', ['company_id', sa.text('tx_date DESC')])
+    op.create_index('idx_transactions_company_date', 'transactions', ['company_id', sa.text('tx_date DESC')], schema=SCHEMA)
     
     # BTC Prices table (TimescaleDB hypertable)
     op.create_table(
@@ -107,9 +116,10 @@ def upgrade() -> None:
         sa.Column('market_cap', sa.Numeric(24, 2), nullable=True),
         sa.Column('volume_24h', sa.Numeric(24, 2), nullable=True),
         sa.Column('source', sa.String(50), server_default='coingecko', nullable=True),
-        sa.PrimaryKeyConstraint('timestamp')
+        sa.PrimaryKeyConstraint('timestamp'),
+        schema=SCHEMA,
     )
-    op.execute("SELECT create_hypertable('btc_prices', 'timestamp', if_not_exists => TRUE)")
+    op.execute(f"SELECT create_hypertable('{SCHEMA}.btc_prices', 'timestamp', if_not_exists => TRUE)")
     
     # Data sources table
     op.create_table(
@@ -123,7 +133,8 @@ def upgrade() -> None:
         sa.Column('error_count', sa.Integer(), server_default='0', nullable=True),
         sa.Column('metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('name')
+        sa.UniqueConstraint('name'),
+        schema=SCHEMA,
     )
     
     # ETL jobs table
@@ -137,16 +148,21 @@ def upgrade() -> None:
         sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('error_message', sa.Text(), nullable=True),
         sa.Column('metadata', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.ForeignKeyConstraint(['company_id'], ['companies.id']),
-        sa.PrimaryKeyConstraint('id')
+        sa.ForeignKeyConstraint(['company_id'], [f'{SCHEMA}.companies.id']),
+        sa.PrimaryKeyConstraint('id'),
+        schema=SCHEMA,
     )
+
+    # Set search_path to include dat schema
+    op.execute(f"ALTER DATABASE current_database() SET search_path TO {SCHEMA}, public")
 
 
 def downgrade() -> None:
-    op.drop_table('etl_jobs')
-    op.drop_table('data_sources')
-    op.drop_table('btc_prices')
-    op.drop_table('transactions')
-    op.drop_table('filings')
-    op.drop_table('holdings')
-    op.drop_table('companies')
+    op.drop_table('etl_jobs', schema=SCHEMA)
+    op.drop_table('data_sources', schema=SCHEMA)
+    op.drop_table('btc_prices', schema=SCHEMA)
+    op.drop_table('transactions', schema=SCHEMA)
+    op.drop_table('filings', schema=SCHEMA)
+    op.drop_table('holdings', schema=SCHEMA)
+    op.drop_table('companies', schema=SCHEMA)
+    op.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")

@@ -45,7 +45,9 @@ async def health_check() -> dict:
 @app.on_event("startup")
 async def startup_event() -> None:
     """Application startup event."""
-    logger.info("Starting DAT_Companies API", debug=settings.debug)
+    from dat_companies.db import create_schema
+    await create_schema()
+    logger.info("Starting DAT_Companies API", debug=settings.debug, schema=settings.db_schema)
 
 
 @app.on_event("shutdown")
