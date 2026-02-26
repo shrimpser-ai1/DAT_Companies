@@ -14,7 +14,8 @@ class Settings(BaseSettings):
     )
     
     # Database
-    database_url: str = "postgresql://dat:dat@localhost:5432/dat_companies"
+    database_url: str = "postgresql://dat:dat@localhost:5432/blocklens"
+    db_schema: str = "dat"
     
     # Redis
     redis_url: str = "redis://localhost:6379/0"

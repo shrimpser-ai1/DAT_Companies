@@ -12,7 +12,7 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Get database URL from environment
-database_url = os.getenv("DATABASE_URL", "postgresql://dat:dat@localhost:5432/dat_companies")
+database_url = os.getenv("DATABASE_URL", "postgresql://dat:dat@localhost:5432/blocklens")
 config.set_main_option("sqlalchemy.url", database_url)
 
 from dat_companies.models import Base
@@ -27,6 +27,8 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        version_table_schema="dat",
+        include_schemas=True,
     )
 
     with context.begin_transaction():
@@ -42,7 +44,12 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=target_metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            version_table_schema="dat",
+            include_schemas=True,
+        )
 
         with context.begin_transaction():
             context.run_migrations()
